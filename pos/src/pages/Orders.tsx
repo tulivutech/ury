@@ -256,6 +256,20 @@ export default function Orders() {
       const html = await getOrderKOTPrintHtml(selectedOrder.name);
       if (!html) throw new Error("No KOT print content was returned.");
 
+      const kotFontStyles = `
+        <style>
+          @media print {
+            body, body * {
+              font-size: 16px !important;
+              line-height: 1.35 !important;
+            }
+          }
+        </style>
+      `;
+      const printHtml = /<\/head>/i.test(html)
+        ? html.replace(/<\/head>/i, `${kotFontStyles}</head>`)
+        : `${kotFontStyles}${html}`;
+
       const printFrame = document.createElement("iframe");
       printFrame.style.position = "fixed";
       printFrame.style.right = "0";
@@ -273,7 +287,7 @@ export default function Orders() {
 
       const frameDoc = printFrame.contentWindow?.document;
       frameDoc?.open();
-      frameDoc?.write(html);
+      frameDoc?.write(printHtml);
       frameDoc?.close();
     } catch (err) {
       showToast.error(err instanceof Error ? err.message : "Failed to print KOT.");
