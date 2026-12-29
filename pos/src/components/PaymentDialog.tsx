@@ -37,13 +37,13 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
   const {
     paymentModes,
     fetchPaymentModes,
-    posProfile: storePosProfile,
   } = usePOSStore();
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [discountType] = useState<"percentage">("percentage"); // Only percentage now
+  const [discountType, setDiscountType] = useState<"percentage" | "amount">("percentage");
   const [discountValue, setDiscountValue] = useState<string>("");
   const [appliedDiscount, setAppliedDiscount] = useState<number>(0);
+  const [appliedDiscountValue, setAppliedDiscountValue] = useState<number>(0);
   const [paymentInputs, setPaymentInputs] = useState<{
     [mode: string]: string;
   }>({});
@@ -68,12 +68,16 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
       setError("Please enter a valid discount value");
       return;
     }
-    if (value > 100) {
-      setError("Percentage discount cannot exceed 100%");
+    const maximum = discountType === "percentage" ? 100 : grandTotal;
+    if (value > maximum) {
+      setError(discountType === "percentage"
+        ? "Percentage discount cannot exceed 100%"
+        : `Discount cannot exceed ${formatCurrency(grandTotal)}`);
       return;
     }
-    const calculatedDiscount = (grandTotal * value) / 100;
+    const calculatedDiscount = discountType === "percentage" ? (grandTotal * value) / 100 : value;
     setAppliedDiscount(calculatedDiscount);
+    setAppliedDiscountValue(value);
     setError(null);
   };
 
@@ -120,7 +124,8 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
       const res = await call.post(
         "ury.ury.doctype.ury_order.ury_order.make_invoice",
         {
-          additionalDiscount: discountValue ? parseInt(discountValue) : null,
+          additionalDiscount: appliedDiscountValue,
+          discountType,
           cashier,
           customer,
           invoice,
@@ -231,32 +236,52 @@ const PaymentDialog: React.FC<PaymentDialogProps> = ({
             </Button>
           </div>
 
-          {/* Discount Section (conditional) */}
-          {storePosProfile?.enable_discount === 1 && (
-            <div className='space-y-4 mb-6'>
-              <h3 className='text-lg font-semibold flex items-center gap-2'>
-                <Percent className='w-5 h-5' />
-                Apply Discount
-              </h3>
-              <div className='flex gap-2'>
-                <Input
-                  type='number'
-                  value={discountValue}
-                  onChange={(e) => setDiscountValue(e.target.value)}
-                  placeholder={"Enter %"}
-                  size='sm'
-                  className='flex-1'
-                />
-                <Button
-                  onClick={handleApplyDiscount}
-                  variant='default'
-                  size='sm'
-                >
-                  Apply
-                </Button>
-              </div>
+          {/* Cashier discount entry */}
+          <div className='space-y-4 mb-6'>
+            <h3 className='text-lg font-semibold flex items-center gap-2'>
+              <Percent className='w-5 h-5' />
+              Apply Discount
+            </h3>
+            <div className='flex gap-2'>
+              <select
+                aria-label='Discount type'
+                value={discountType}
+                onChange={(e) => {
+                  setDiscountType(e.target.value as "percentage" | "amount");
+                  setDiscountValue("");
+                  setAppliedDiscount(0);
+                  setAppliedDiscountValue(0);
+                }}
+                className='rounded-md border border-gray-300 bg-white px-2 text-sm'
+                disabled={isProcessing}
+              >
+                <option value='percentage'>Percent</option>
+                <option value='amount'>Amount</option>
+              </select>
+              <Input
+                type='number'
+                min='0'
+                max={discountType === "percentage" ? 100 : grandTotal}
+                step='0.01'
+                value={discountValue}
+                onChange={(e) => {
+                  setDiscountValue(e.target.value);
+                  setAppliedDiscount(0);
+                  setAppliedDiscountValue(0);
+                }}
+                placeholder={discountType === "percentage" ? 'Discount %' : 'Discount amount'}
+                size='sm'
+                className='flex-1'
+              />
+              <Button
+                onClick={handleApplyDiscount}
+                variant='default'
+                size='sm'
+              >
+                Apply
+              </Button>
             </div>
-          )}
+          </div>
 
           {/* Payment Methods Section - Split Payment */}
           <div className='space-y-4 mb-6'>

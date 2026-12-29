@@ -7,6 +7,7 @@ import frappe
 from erpnext.controllers.queries import item_query
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import flt
 
 from ury.ury.api.ury_kot_generate import kot_execute, process_items_for_cancel_kot
 from ury.ury_pos.api import getBranch, getBranchRoom
@@ -593,13 +594,26 @@ def make_invoice(
     pos_profile,
     owner,
     additionalDiscount=None,
+    discountType="percentage",
     table=None,
     invoice=None,
 ):
+    additional_discount = flt(additionalDiscount or 0)
+    if discountType not in ("percentage", "amount"):
+        frappe.throw(_("Discount type must be percentage or amount."))
+    if additional_discount < 0:
+        frappe.throw(_("Discount cannot be negative."))
     # Always fetch existing draft invoice
     invoice_type = frappe.get_single_value("POS Settings", "invoice_type")
     order_type = frappe.get_value(invoice_type, invoice, "order_type")
     invoice = get_order_invoice(table, invoice, order_type, "Payments")
+    invoice.additional_discount_percentage = 0
+    invoice.discount_amount = 0
+    invoice.calculate_taxes_and_totals()
+    if discountType == "percentage" and additional_discount > 100:
+        frappe.throw(_("Percentage discount cannot exceed 100%"))
+    if discountType == "amount" and additional_discount > flt(invoice.grand_total):
+        frappe.throw(_("Discount amount cannot exceed the invoice total."))
 
     if table:
         _branch, _menu, restaurant = get_restaurant_and_menu_name(table)
@@ -607,7 +621,13 @@ def make_invoice(
 
     invoice.customer = customer
     invoice.pos_profile = pos_profile
-    invoice.additional_discount_percentage = additionalDiscount or 0
+    if discountType == "percentage":
+        invoice.additional_discount_percentage = additional_discount
+        invoice.discount_amount = 0
+    else:
+        invoice.additional_discount_percentage = 0
+        invoice.discount_amount = additional_discount
+        invoice.apply_discount_on = "Grand Total"
     invoice.calculate_taxes_and_totals()
 
     for pay in invoice.payments:
