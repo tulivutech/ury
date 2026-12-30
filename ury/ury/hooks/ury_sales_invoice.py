@@ -159,7 +159,7 @@ class URYSalesInvoice(URYInvoiceStockMixin, SalesInvoice):
 
 	def on_cancel(self):
 		super().on_cancel()
-		self.invalidate_pos_stock_cache
+		self.invalidate_pos_stock_cache()
 
 	def on_trash(self):
 		self.table_status_delete()

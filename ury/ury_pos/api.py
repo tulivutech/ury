@@ -8,6 +8,7 @@ from erpnext.accounts.doctype.pos_closing_entry.pos_closing_entry import (
 from erpnext.accounts.doctype.pos_invoice.pos_invoice import get_stock_availability
 from frappe import _
 from frappe.query_builder import DocType
+from frappe.query_builder import functions as fn
 from frappe.utils import (
 	flt,
 	get_datetime,
@@ -155,6 +156,9 @@ def getRestaurantMenu(pos_profile, room=None, order_type=None):
 	# Get QSR item groups for this POS Profile
 	qsr_item_groups = get_qsr_item_groups(pos_profile)
 	warehouse = pos_profile_doc.warehouse
+	draft_reservations = get_draft_order_reservations(
+		pos_profile, warehouse, [item.item_code for item in menu_items]
+	)
 	filtered_menu_items = []
 
 	for item in menu_items:
@@ -174,6 +178,8 @@ def getRestaurantMenu(pos_profile, room=None, order_type=None):
 				frappe.cache().set_value(
 					stock_cache_key, stock_balance, expires_in_sec=3600
 				)
+			if stock_balance is not None:
+				stock_balance = flt(stock_balance) - draft_reservations.get(item.item_code, 0)
 
 		is_available = (
 			stock_balance == "QSR" or stock_balance is None or stock_balance > 0
@@ -193,6 +199,34 @@ def getRestaurantMenu(pos_profile, room=None, order_type=None):
 	modified = frappe.db.get_value("URY Menu", menu, "modified")
 
 	return {"items": filtered_menu_items, "modified_time": modified, "name": menu}
+
+
+def get_draft_order_reservations(pos_profile, warehouse, item_codes):
+	"""Subtract quantities in open URY draft orders from POS menu availability."""
+	if not item_codes or not warehouse:
+		return {}
+
+	invoice_type = frappe.get_single_value("POS Settings", "invoice_type")
+	if invoice_type not in ("POS Invoice", "Sales Invoice"):
+		return {}
+
+	invoice = DocType(invoice_type)
+	invoice_item = DocType(f"{invoice_type} Item")
+	rows = (
+		frappe.qb.from_(invoice)
+		.join(invoice_item)
+		.on(invoice_item.parent == invoice.name)
+		.select(invoice_item.item_code, fn.Sum(invoice_item.stock_qty).as_("reserved_qty"))
+		.where(
+			(invoice.docstatus == 0)
+			& (invoice.pos_profile == pos_profile)
+			& (invoice_item.parenttype == invoice_type)
+			& (invoice_item.warehouse == warehouse)
+			& invoice_item.item_code.isin(item_codes)
+		)
+		.groupby(invoice_item.item_code)
+	).run(as_dict=True)
+	return {row.item_code: flt(row.reserved_qty) for row in rows}
 
 
 @frappe.whitelist()
