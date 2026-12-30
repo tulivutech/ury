@@ -324,6 +324,13 @@ export const useInvoiceDataStore = defineStore("invoiceData", {
         this.grandTotal = response.message.grand_total;
         this.notification.createNotification("Order Update");
         this.table.fetchTable();
+        // Open draft orders reserve stock before payment, so update the POS
+        // item balances as soon as this order is saved.
+        if (this.auth.cashier) {
+          this.menu.fetchItems();
+        } else {
+          await this.table.getMenu();
+        }
         
         let items = this.menu.items;
         // items.forEach((item) => {
